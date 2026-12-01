@@ -1,0 +1,268 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>24-Hour Day Wheel</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #111318;
+      color: #f3f4f6;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      gap: 16px;
+    }
+    .clock-header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .live-time {
+      font-size: 1rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: #e5e7eb;
+      font-variant-numeric: tabular-nums;
+    }
+    .stats {
+      display: flex;
+      gap: 20px;
+      font-size: 0.95rem;
+      color: #d1d5db;
+      flex-wrap: wrap;
+      justify-content: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .stats span strong { color: #ffffff; }
+    svg {
+      width: min(90vw, 460px);
+      height: min(90vw, 460px);
+      overflow: visible;
+    }
+    .hour-label {
+      font-size: 13px;
+      font-weight: 600;
+      fill: #e5e7eb;
+      text-anchor: middle;
+      dominant-baseline: central;
+    }
+    .grid-line {
+      stroke: rgba(17, 19, 24, 0.45);
+      stroke-width: 0.8;
+      fill: none;
+    }
+    .watermark {
+      font-size: 0.78rem;
+      letter-spacing: 0.06em;
+      color: rgba(243, 244, 246, 0.35);
+      user-select: none;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="clock-header">
+    <div class="live-time" id="liveTime"></div>
+    <div class="stats" id="stats">
+      <span>Spent: <strong id="spentVal">0h 0m 0s</strong></span>
+      <span>Left: <strong id="leftVal">24h 0m 0s</strong></span>
+      <span>Resets at: <strong>00:00</strong></span>
+    </div>
+  </div>
+  <svg id="wheel" viewBox="-260 -260 520 520"></svg>
+  <div class="watermark">Made by Gemini</div>
+
+
+  <script>
+    const svg = document.getElementById("wheel");
+    const liveTimeEl = document.getElementById("liveTime");
+    const spentValEl = document.getElementById("spentVal");
+    const leftValEl = document.getElementById("leftVal");
+
+
+    const HOURS = 24;
+    const HOUR_DEG = 360 / HOURS;
+    const RINGS = 4;
+    const MAX_R = 195;
+    const MIN_R = 0;
+
+
+    function polarToCartesian(r, angleDeg) {
+      const rad = (angleDeg * Math.PI) / 180;
+      return {
+        x: r * Math.cos(rad),
+        y: r * Math.sin(rad)
+      };
+    }
+
+
+    function hourToSvgAngle(hourIndex) {
+      return 90 + hourIndex * HOUR_DEG;
+    }
+
+
+    function getQuadrantColor(hour) {
+      if (hour < 6) return "#4f86c6";
+      if (hour < 12) return "#e06c75";
+      if (hour < 18) return "#e5b83b";
+      return "#48a868";
+    }
+
+
+    function createWedgePath(rInner, rOuter, startDeg, endDeg) {
+      const p1 = polarToCartesian(rOuter, startDeg);
+      const p2 = polarToCartesian(rOuter, endDeg);
+      const p3 = polarToCartesian(rInner, endDeg);
+      const p4 = polarToCartesian(rInner, startDeg);
+      const largeArc = endDeg - startDeg > 180 ? 1 : 0;
+
+
+      if (rInner <= 0) {
+        return [
+          "M 0 0",
+          `L ${p1.x} ${p1.y}`,
+          `A ${rOuter} ${rOuter} 0 ${largeArc} 1 ${p2.x} ${p2.y}`,
+          "Z"
+        ].join(" ");
+      }
+
+
+      return [
+        `M ${p1.x} ${p1.y}`,
+        `A ${rOuter} ${rOuter} 0 ${largeArc} 1 ${p2.x} ${p2.y}`,
+        `L ${p3.x} ${p3.y}`,
+        `A ${rInner} ${rInner} 0 ${largeArc} 0 ${p4.x} ${p4.y}`,
+        "Z"
+      ].join(" ");
+    }
+
+
+    function formatHMS(totalSeconds) {
+      const clamped = Math.max(0, Math.floor(totalSeconds));
+      const h = Math.floor(clamped / 3600);
+      const m = Math.floor((clamped % 3600) / 60);
+      const s = clamped % 60;
+      return `${h}h ${m}m ${s}s`;
+    }
+
+
+    // Build static geometry once
+    const wedges = [];
+    const ringStep = (MAX_R - MIN_R) / RINGS;
+
+
+    for (let hour = 0; hour < HOURS; hour++) {
+      const baseColor = getQuadrantColor(hour);
+      const a0 = hourToSvgAngle(hour);
+      const a1 = hourToSvgAngle(hour + 1);
+
+
+      for (let darkenStep = 0; darkenStep < RINGS; darkenStep++) {
+        const ring = RINGS - 1 - darkenStep;
+        const quarterSlotIndex = hour * RINGS + darkenStep;
+        const rInner = MIN_R + ring * ringStep;
+        const rOuter = rInner + ringStep;
+
+
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", createWedgePath(rInner, rOuter, a0, a1));
+        path.setAttribute("fill", baseColor);
+        path.setAttribute("stroke", "none");
+        svg.appendChild(path);
+
+
+        wedges.push({ path, quarterSlotIndex, lastOpacity: null });
+      }
+    }
+
+
+    // Draw shared radial hour dividers once on top
+    for (let hour = 0; hour < HOURS; hour++) {
+      const angle = hourToSvgAngle(hour);
+      const pInner = polarToCartesian(MIN_R, angle);
+      const pOuter = polarToCartesian(MAX_R, angle);
+
+
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      line.setAttribute("x1", pInner.x);
+      line.setAttribute("y1", pInner.y);
+      line.setAttribute("x2", pOuter.x);
+      line.setAttribute("y2", pOuter.y);
+      line.setAttribute("class", "grid-line");
+      svg.appendChild(line);
+    }
+
+
+    // Draw shared ring dividers once on top
+    for (let rIdx = 1; rIdx <= RINGS; rIdx++) {
+      const radius = MIN_R + rIdx * ringStep;
+      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circle.setAttribute("cx", 0);
+      circle.setAttribute("cy", 0);
+      circle.setAttribute("r", radius);
+      circle.setAttribute("class", "grid-line");
+      svg.appendChild(circle);
+    }
+
+
+    for (let h = 0; h < HOURS; h++) {
+      const angle = hourToSvgAngle(h);
+      const pos = polarToCartesian(MAX_R + 20, angle);
+      const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      text.setAttribute("x", pos.x);
+      text.setAttribute("y", pos.y);
+      text.setAttribute("class", "hour-label");
+      text.textContent = h;
+      svg.appendChild(text);
+    }
+
+
+    function update() {
+      const now = new Date();
+      const secondsElapsed = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+      const secondsRemaining = Math.max(0, 86400 - secondsElapsed);
+      const exactQuarterHoursElapsed = secondsElapsed / 60 / 15;
+
+
+      for (const wedge of wedges) {
+        let darkness = 0;
+        if (wedge.quarterSlotIndex + 1 <= exactQuarterHoursElapsed) {
+          darkness = 1;
+        } else if (wedge.quarterSlotIndex < exactQuarterHoursElapsed) {
+          darkness = exactQuarterHoursElapsed - wedge.quarterSlotIndex;
+        }
+
+
+        const opacity = (1 - darkness * 0.85).toFixed(3);
+        if (opacity !== wedge.lastOpacity) {
+          wedge.path.setAttribute("fill-opacity", opacity);
+          wedge.lastOpacity = opacity;
+        }
+      }
+
+
+      const hh = String(now.getHours()).padStart(2, "0");
+      const min = String(now.getMinutes()).padStart(2, "0");
+      const sec = String(now.getSeconds()).padStart(2, "0");
+      liveTimeEl.textContent = `${hh}:${min}:${sec}`;
+      spentValEl.textContent = formatHMS(secondsElapsed);
+      leftValEl.textContent = formatHMS(secondsRemaining);
+    }
+
+
+    update();
+    // Align to second boundaries
+    setTimeout(() => {
+      update();
+      setInterval(update, 1000);
+    }, 1000 - (Date.now() % 1000));
+  </script>
+</body>
+</html>
